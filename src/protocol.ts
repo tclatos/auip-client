@@ -1,4 +1,4 @@
-import type { Artifact, Clarification, ProfileInfo, TaskInfo, ThreadDetail, ThreadSummary } from './types.ts';
+import type { Artifact, Clarification, ProfileInfo, TaskInfo, ThreadDetail, ThreadFile, ThreadSummary } from './types.ts';
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -117,4 +117,23 @@ export function parseThreadDetail(value: unknown, expected: ThreadSummary): Thre
     return { role: message.role, content: message.content };
   });
   return { ...thread, messages };
+}
+
+export function validFilename(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) && !name.includes('..');
+}
+
+export function parseThreadFile(value: unknown, directory: 'uploads' | 'outputs'): ThreadFile {
+  const obj = record(value);
+  if (!obj || typeof obj.filename !== 'string' || !validFilename(obj.filename) ||
+      obj.virtual_path !== `/${directory}/${obj.filename}` ||
+      typeof obj.size !== 'number' || !Number.isSafeInteger(obj.size) || obj.size < 0) {
+    throw new Error('Invalid thread file response');
+  }
+  return { filename: obj.filename, virtual_path: obj.virtual_path, size: obj.size };
+}
+
+export function parseThreadFiles(value: unknown): ThreadFile[] {
+  if (!Array.isArray(value)) throw new Error('Invalid artifact list response');
+  return value.map((item) => parseThreadFile(item, 'outputs'));
 }

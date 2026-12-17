@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HttpAgent } from '@ag-ui/client';
-import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks, parseThreadDetail, parseThreads, parseTodos } from '../src/protocol.ts';
+import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks, parseThreadDetail, parseThreadFile, parseThreadFiles, parseThreads, parseTodos, validFilename } from '../src/protocol.ts';
 
 test('URL validation preserves a deployment prefix and rejects unsafe URL forms', () => {
   assert.equal(normalizeUrl(' https://example.test/gateway/ '), 'https://example.test/gateway');
@@ -39,6 +39,17 @@ test('thread details accept chronological text messages only for the selected id
   assert.throws(() => parseThreadDetail({ ...summary, messages: [{ role: 'tool', content: 'bad' }] }, summary));
   assert.equal(parseThreadDetail({ ...summary, resumable: false, messages }, summary).resumable, false);
   assert.equal(parseThreads([{ ...summary, resumable: undefined }])[0].resumable, false);
+});
+
+test('thread files reject unsafe names, paths and malformed metadata', () => {
+  const file = { filename: 'report.pdf', virtual_path: '/outputs/report.pdf', size: 12 };
+  assert.deepEqual(parseThreadFiles([file]), [file]);
+  assert.deepEqual(parseThreadFile({ ...file, virtual_path: '/uploads/report.pdf' }, 'uploads').filename, 'report.pdf');
+  for (const name of ['../report', '.secret', 'a..b', 'file name', 'é.txt', 'x'.repeat(129)]) {
+    assert.equal(validFilename(name), false);
+  }
+  assert.throws(() => parseThreadFiles([{ ...file, virtual_path: 'https://example.test/report.pdf' }]));
+  assert.throws(() => parseThreadFiles([{ ...file, size: -1 }]));
 });
 
 test('real HttpAgent delivers server custom events to a persistent subscriber', async () => {

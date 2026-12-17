@@ -9,6 +9,7 @@ import { useAgUiState } from '@assistant-ui/react-ag-ui';
 import { User, Bot, Send, Square, Sparkles } from 'lucide-react';
 import { ReasoningBlock } from './ReasoningBlock';
 import { ToolCallBadge } from './ToolCallBadge';
+import { ThreadFiles } from './ThreadFiles';
 import { parseTodos } from '../protocol';
 import type { Artifact, Clarification } from '../types';
 
@@ -64,9 +65,14 @@ interface ChatThreadProps {
   clarification: Clarification | null;
   error: string;
   readOnly: boolean;
+  token: string;
+  threadId: string;
+  fileEligible: boolean;
+  uploads: boolean;
+  fileArtifacts: boolean;
 }
 
-export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly }) => {
+export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly, token, threadId, fileEligible, uploads, fileArtifacts }) => {
   const state = useAgUiState<unknown>();
   const todos = parseTodos(state);
   return (
@@ -107,6 +113,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
           }}
         />
 
+        <ThreadFiles url={backendUrl} token={token} threadId={threadId} eligible={fileEligible} uploads={uploads} artifacts={fileArtifacts} />
         {todos.length > 0 && <section aria-label="Agent todos" className="max-w-3xl mx-auto p-4 rounded-xl border border-slate-700 bg-slate-900">
           <h3 className="font-semibold text-sm mb-2">Plan</h3>
           <ul className="space-y-1 text-sm">{todos.map((todo, index) =>

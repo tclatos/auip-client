@@ -61,7 +61,9 @@ const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread }
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ChatThread agentName={profile.name} backendUrl={url} artifacts={artifacts}
-        clarification={clarification} error={error} readOnly={!thread.resumable} />
+        clarification={clarification} error={error} readOnly={!thread.resumable} token={token} threadId={thread.id}
+        fileEligible={thread.restored && thread.resumable && thread.messages.length > 0}
+        uploads={profile.capabilities?.uploads === true} fileArtifacts={profile.capabilities?.artifacts === true} />
     </AssistantRuntimeProvider>
   );
 };

@@ -46,3 +46,9 @@ export interface ThreadSummary {
 export interface ThreadDetail extends ThreadSummary {
   messages: { role: 'user' | 'assistant'; content: string }[];
 }
+
+export interface ThreadFile {
+  filename: string;
+  virtual_path: string;
+  size: number;
+}

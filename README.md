@@ -66,12 +66,27 @@ The current bridge can emit `CUSTOM` events named `artifact` and
 `clarification`; artifact content is shown as text and clarification is
 displayed with a warning. Event production by both harnesses and clarification
 resume are not verified. Sending a normal message is not a guaranteed interrupt
-resume. There are no upload, artifact download, or HITL resume controls because
-the server does not currently expose those contracts. To implement them, the
-server needs advertised capabilities and documented, authorized endpoints and
-payloads, an artifact retrieval contract, and an interrupt/resume contract.
-It must also propagate todo state via AG-UI snapshots/deltas to populate the
-plan panel.
+resume. HITL resume is not available until the server provides an
+interrupt/resume contract. The server must also propagate todo state via
+AG-UI snapshots/deltas to populate the plan panel.
+
+### Thread files
+
+When a profile advertises `uploads` or `artifacts`, the **Thread files** panel
+offers the corresponding controls. File endpoints require both server history
+and file support enabled, and a completed, idle, resumable thread. Start a turn
+first, then refresh the thread list and reopen it to use the controls. Uploads
+use `PUT /api/v1/auip/threads/{id}/uploads/{filename}` with raw bytes; include
+the returned `/uploads/...` path in your next message: files are not implicitly
+attached. Reusing a name overwrites that thread's upload; non-UTF-8 data is
+stored base64-encoded in agent state. Use **Refresh output files** to list and download server-side
+`/outputs/` artifacts. File names use ASCII letters, numbers, dot, underscore
+and hyphen, start with a letter or number, and cannot contain `..`.
+The server enforces upload size and count limits. Files are held in graph
+state, not read from the host filesystem. A durable checkpointer may retain
+files and earlier versions after restart. Access shares history's unauthenticated
+trusted-local-use limitation. Failed or busy threads can reject operations with
+HTTP 409.
 
 ## Checks
 
