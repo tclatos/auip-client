@@ -41,6 +41,13 @@ export interface PendingClarification {
   question: string;
 }
 
+export interface Subagent {
+  call_id: string;
+  status: 'running' | 'finished';
+  agent: string;
+  description: string;
+}
+
 export interface ThreadSummary {
   thread_id: string;
   profile: string;

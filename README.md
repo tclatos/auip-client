@@ -68,8 +68,10 @@ question interrupts, the client displays a response form and resumes the
 checkpoint using the interrupt ID. Reopening a pending thread restores the
 form. The resume request waits for the full result rather than streaming it.
 DeerFlow clarification, approval/action requests, and simultaneous interrupts
-are not supported. The server must also propagate todo state via AG-UI
-snapshots/deltas to populate the plan panel.
+are not supported. Successful `write_todos` calls populate the plan panel, and
+delegated `task` calls appear as running or finished. These views are transient,
+are not restored from history, and require the selected profile to enable the
+relevant tools. “Finished” does not mean the delegated task succeeded.
 
 ### Thread files
 

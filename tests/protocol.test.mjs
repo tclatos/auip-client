@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HttpAgent } from '@ag-ui/client';
-import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks, parseThreadDetail, parseThreadFile, parseThreadFiles, parseThreads, parseTodos, validFilename } from '../src/protocol.ts';
+import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseSubagent, parseTasks, parseThreadDetail, parseThreadFile, parseThreadFiles, parseThreads, parseTodos, validFilename } from '../src/protocol.ts';
 
 test('URL validation preserves a deployment prefix and rejects unsafe URL forms', () => {
   assert.equal(normalizeUrl(' https://example.test/gateway/ '), 'https://example.test/gateway');
@@ -55,6 +55,13 @@ test('thread files reject unsafe names, paths and malformed metadata', () => {
   }
   assert.throws(() => parseThreadFiles([{ ...file, virtual_path: 'https://example.test/report.pdf' }]));
   assert.throws(() => parseThreadFiles([{ ...file, size: -1 }]));
+});
+
+test('delegated tasks require a call id and a known state', () => {
+  assert.deepEqual(parseSubagent({ call_id: 'c1', status: 'running', agent: 'researcher', description: 'Find sources' }),
+    { call_id: 'c1', status: 'running', agent: 'researcher', description: 'Find sources' });
+  assert.equal(parseSubagent({ call_id: 'c1', status: 'success' }), null);
+  assert.equal(parseSubagent({ status: 'finished' }), null);
 });
 
 test('real HttpAgent delivers server custom events to a persistent subscriber', async () => {

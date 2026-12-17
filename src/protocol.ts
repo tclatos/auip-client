@@ -1,4 +1,4 @@
-import type { Artifact, Clarification, ProfileInfo, TaskInfo, ThreadDetail, ThreadFile, ThreadSummary } from './types.ts';
+import type { Artifact, Clarification, ProfileInfo, Subagent, TaskInfo, ThreadDetail, ThreadFile, ThreadSummary } from './types.ts';
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -86,6 +86,17 @@ export function parseTodos(state: unknown): { content: string; status: string }[
     if (!todo || typeof todo.content !== 'string') return [];
     return [{ content: todo.content, status: typeof todo.status === 'string' ? todo.status : '' }];
   });
+}
+
+export function parseSubagent(value: unknown): Subagent | null {
+  const obj = record(value);
+  if (!obj || typeof obj.call_id !== 'string' || !obj.call_id ||
+      (obj.status !== 'running' && obj.status !== 'finished')) return null;
+  return {
+    call_id: obj.call_id, status: obj.status,
+    agent: typeof obj.agent === 'string' ? obj.agent : '',
+    description: typeof obj.description === 'string' ? obj.description : '',
+  };
 }
 
 function threadSummary(value: unknown): ThreadSummary | null {

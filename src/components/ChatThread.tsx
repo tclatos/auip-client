@@ -12,7 +12,7 @@ import { ReasoningBlock } from './ReasoningBlock';
 import { ToolCallBadge } from './ToolCallBadge';
 import { ThreadFiles } from './ThreadFiles';
 import { parseTodos } from '../protocol';
-import type { Artifact, Clarification } from '../types';
+import type { Artifact, Clarification, Subagent } from '../types';
 
 const UserMessage: React.FC = () => {
   return (
@@ -74,13 +74,15 @@ interface ChatThreadProps {
   canResume: boolean;
   resuming: boolean;
   onResume: (response: string) => Promise<void>;
+  reportedTodos: { content: string; status: string }[] | null;
+  subagents: Subagent[];
 }
 
-export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly, token, threadId, fileEligible, uploads, fileArtifacts, canResume, resuming, onResume }) => {
+export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly, token, threadId, fileEligible, uploads, fileArtifacts, canResume, resuming, onResume, reportedTodos, subagents }) => {
   const state = useAgUiState<unknown>();
   const running = useAuiState((current) => current.thread.isRunning);
   const [answer, setAnswer] = useState('');
-  const todos = parseTodos(state);
+  const todos = reportedTodos ?? parseTodos(state);
   return (
     <ThreadPrimitive.Root className="flex flex-col h-full bg-slate-950 text-slate-100 relative">
       <ThreadPrimitive.Viewport className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-4">
@@ -124,6 +126,11 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
           <h3 className="font-semibold text-sm mb-2">Plan</h3>
           <ul className="space-y-1 text-sm">{todos.map((todo, index) =>
             <li key={`${index}-${todo.content}`}><span className="text-cyan-400">{todo.status || 'pending'}</span> · {todo.content}</li>)}</ul>
+        </section>}
+        {subagents.length > 0 && <section aria-label="Delegated tasks" className="max-w-3xl mx-auto p-4 rounded-xl border border-slate-700 bg-slate-900">
+          <h3 className="font-semibold text-sm mb-2">Delegated tasks</h3>
+          <ul className="space-y-1 text-sm">{subagents.map((task) =>
+            <li key={task.call_id}><span className="text-cyan-400">{task.status}</span> · {task.agent} {task.description}</li>)}</ul>
         </section>}
         {artifacts.length > 0 && <section aria-label="Artifacts" className="max-w-3xl mx-auto space-y-2">
           <h3 className="font-semibold text-sm">Artifacts</h3>

@@ -5,8 +5,8 @@ import { HttpAgent } from '@ag-ui/client';
 import { ChatThread } from './components/ChatThread';
 import { Header } from './components/Header';
 import { ThreadHistory } from './components/ThreadHistory';
-import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks, parseThreadDetail } from './protocol';
-import type { Artifact, Clarification, PendingClarification, ProfileInfo, ServerHealth, TaskInfo, ThreadDetail } from './types';
+import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseSubagent, parseTasks, parseThreadDetail, parseTodos } from './protocol';
+import type { Artifact, Clarification, PendingClarification, ProfileInfo, ServerHealth, Subagent, TaskInfo, ThreadDetail } from './types';
 
 const DEFAULT_URL = import.meta.env.VITE_AUIP_URL || 'http://localhost:8000';
 
@@ -33,6 +33,8 @@ const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread, 
     thread.pending ? { ...thread.pending, context: '' } : null);
   const [error, setError] = useState('');
   const [resuming, setResuming] = useState(false);
+  const [todos, setTodos] = useState<{ content: string; status: string }[] | null>(null);
+  const [subagents, setSubagents] = useState<Subagent[]>([]);
   const agent = useMemo(() => new HttpAgent({
     url: `${url}/agent?profile=${encodeURIComponent(profile.key)}`,
     threadId: thread.id,
@@ -55,6 +57,18 @@ const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread, 
     const subscription = agent.subscribe({
       onRunInitialized: () => { setError(''); setClarification(null); },
       onCustomEvent: ({ event }) => {
+        if (event.name === 'todos') setTodos(parseTodos(event.value));
+        if (event.name === 'subagent') {
+          const update = parseSubagent(event.value);
+          if (update) setSubagents((items) => {
+            const existing = items.find((item) => item.call_id === update.call_id);
+            return [...items.filter((item) => item.call_id !== update.call_id), {
+              ...update,
+              agent: update.agent || existing?.agent || '',
+              description: update.description || existing?.description || '',
+            }];
+          });
+        }
         const result = parseCustomEvent(event.name, event.value);
         if (result && 'content' in result) setArtifacts((items) => [...items, result]);
         if (result && 'question' in result) setClarification(result);
@@ -92,6 +106,7 @@ const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread, 
         clarification={clarification} error={error} readOnly={!thread.resumable} token={token} threadId={thread.id}
         fileEligible={thread.restored && thread.resumable && thread.messages.length > 0 && !clarification}
         canResume={canResume} resuming={resuming} onResume={resumeClarification}
+        reportedTodos={todos} subagents={subagents}
         uploads={profile.capabilities?.uploads === true} fileArtifacts={profile.capabilities?.artifacts === true} />
     </AssistantRuntimeProvider>
   );
