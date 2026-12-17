@@ -43,7 +43,7 @@ the server's thread list (`GET /api/v1/auip/threads`); **Refresh** reloads it.
 Opening a thread retrieves `GET /api/v1/auip/threads/{id}`, restores its
 completed user/assistant text messages, selects its locked profile and resumes
 through `/agent` with the same thread ID. Reasoning, tool calls and in-flight
-turns are not restored. Failed or interrupted threads marked `resumable: false`
+turns are not restored. Failed or unsupported-interruption threads marked `resumable: false`
 remain readable but cannot be resumed; choose **New**. Missing resumability
 information is treated as read-only. Concurrent turns or profile mismatches
 can fail with HTTP 409. Threads for profiles without this capability cannot be
@@ -63,12 +63,13 @@ thread_id}` and emits different AUIP events; it is not interchangeable with
 the assistant-ui AG-UI adapter and is not used here.
 
 The current bridge can emit `CUSTOM` events named `artifact` and
-`clarification`; artifact content is shown as text and clarification is
-displayed with a warning. Event production by both harnesses and clarification
-resume are not verified. Sending a normal message is not a guaranteed interrupt
-resume. HITL resume is not available until the server provides an
-interrupt/resume contract. The server must also propagate todo state via
-AG-UI snapshots/deltas to populate the plan panel.
+`clarification`; artifact content is shown as text. For supported LangChain
+question interrupts, the client displays a response form and resumes the
+checkpoint using the interrupt ID. Reopening a pending thread restores the
+form. The resume request waits for the full result rather than streaming it.
+DeerFlow clarification, approval/action requests, and simultaneous interrupts
+are not supported. The server must also propagate todo state via AG-UI
+snapshots/deltas to populate the plan panel.
 
 ### Thread files
 

@@ -5,8 +5,8 @@ import { HttpAgent } from '@ag-ui/client';
 import { ChatThread } from './components/ChatThread';
 import { Header } from './components/Header';
 import { ThreadHistory } from './components/ThreadHistory';
-import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks } from './protocol';
-import type { Artifact, Clarification, ProfileInfo, ServerHealth, TaskInfo, ThreadDetail } from './types';
+import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks, parseThreadDetail } from './protocol';
+import type { Artifact, Clarification, PendingClarification, ProfileInfo, ServerHealth, TaskInfo, ThreadDetail } from './types';
 
 const DEFAULT_URL = import.meta.env.VITE_AUIP_URL || 'http://localhost:8000';
 
@@ -16,6 +16,7 @@ interface ChatThreadState {
   messages: ThreadDetail['messages'];
   restored: boolean;
   resumable: boolean;
+  pending: PendingClarification | null;
 }
 
 interface ChatSessionProps {
@@ -23,12 +24,15 @@ interface ChatSessionProps {
   token: string;
   profile: ProfileInfo;
   thread: ChatThreadState;
+  onRestored: (detail: ThreadDetail) => void;
 }
 
-const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread }) => {
+const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread, onRestored }) => {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [clarification, setClarification] = useState<Clarification | null>(null);
+  const [clarification, setClarification] = useState<Clarification | null>(() =>
+    thread.pending ? { ...thread.pending, context: '' } : null);
   const [error, setError] = useState('');
+  const [resuming, setResuming] = useState(false);
   const agent = useMemo(() => new HttpAgent({
     url: `${url}/agent?profile=${encodeURIComponent(profile.key)}`,
     threadId: thread.id,
@@ -42,7 +46,8 @@ const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread }
   const runtime = useAgUiRuntime({
     agent: agent as unknown as Parameters<typeof useAgUiRuntime>[0]['agent'],
     onError: (err) => setError(err.message),
-    isSendDisabled: !thread.resumable,
+    isSendDisabled: !thread.resumable || resuming ||
+      (profile.capabilities?.clarification === true && !!clarification?.interrupt_id),
     adapters: { history },
   });
 
@@ -58,11 +63,35 @@ const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread }
     return () => { subscription.unsubscribe(); agent.abortRun(); };
   }, [agent]);
 
+  async function resumeClarification(response: string) {
+    if (!clarification?.interrupt_id) return;
+    setResuming(true);
+    setError('');
+    try {
+      const result = await fetch(`${url}/api/v1/auip/threads/${encodeURIComponent(thread.id)}/resume`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ interrupt_id: clarification.interrupt_id, response }),
+      });
+      if (!result.ok) throw new Error(`Clarification response failed (HTTP ${result.status})`);
+      const detail = parseThreadDetail(await result.json(), {
+        thread_id: thread.id, profile: profile.key, created_at: '', updated_at: '', resumable: true,
+      });
+      onRestored(detail);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Clarification response failed');
+    } finally {
+      setResuming(false);
+    }
+  }
+
+  const canResume = profile.capabilities?.clarification === true && !!clarification?.interrupt_id;
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ChatThread agentName={profile.name} backendUrl={url} artifacts={artifacts}
         clarification={clarification} error={error} readOnly={!thread.resumable} token={token} threadId={thread.id}
-        fileEligible={thread.restored && thread.resumable && thread.messages.length > 0}
+        fileEligible={thread.restored && thread.resumable && thread.messages.length > 0 && !clarification}
+        canResume={canResume} resuming={resuming} onResume={resumeClarification}
         uploads={profile.capabilities?.uploads === true} fileArtifacts={profile.capabilities?.artifacts === true} />
     </AssistantRuntimeProvider>
   );
@@ -83,7 +112,7 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const [thread, setThread] = useState<ChatThreadState>(() => ({ id: crypto.randomUUID(), instance: crypto.randomUUID(), messages: [], restored: false, resumable: true }));
+  const [thread, setThread] = useState<ChatThreadState>(() => ({ id: crypto.randomUUID(), instance: crypto.randomUUID(), messages: [], restored: false, resumable: true, pending: null }));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -137,7 +166,7 @@ export const App: React.FC = () => {
   const hasThreadHistory = online && profiles.some((profile) => profile.capabilities?.thread_history === true);
 
   function newThread() {
-    setThread({ id: crypto.randomUUID(), instance: crypto.randomUUID(), messages: [], restored: false, resumable: true });
+    setThread({ id: crypto.randomUUID(), instance: crypto.randomUUID(), messages: [], restored: false, resumable: true, pending: null });
   }
 
   function selectTask(key: string) {
@@ -193,12 +222,17 @@ export const App: React.FC = () => {
           profiles={profiles} activeId={thread.id} onNew={newThread} onOpen={(detail) => {
             setSelectedTask('');
             setSelectedProfile(detail.profile);
-            setThread({ id: detail.thread_id, instance: crypto.randomUUID(), messages: detail.messages, restored: true, resumable: detail.resumable });
+            setThread({ id: detail.thread_id, instance: crypto.randomUUID(), messages: detail.messages, restored: true, resumable: detail.resumable, pending: detail.pending_clarification });
           }} />}
         <div className="flex-1 min-h-0 overflow-hidden">
           {currentProfile && (!currentTask || harnesses.length > 0) ? (
             <ChatSession key={`${url}|${selectedProfile}|${refresh}|${thread.instance}`} url={url} token={token}
-              profile={currentProfile} thread={thread} />
+              profile={currentProfile} thread={thread} onRestored={(detail) => {
+                setThread((current) => current.instance === thread.instance
+                  ? { id: detail.thread_id, instance: crypto.randomUUID(), messages: detail.messages, restored: true,
+                      resumable: detail.resumable, pending: detail.pending_clarification }
+                  : current);
+              }} />
           ) : <p className="p-8 text-slate-400">Connect to a server and select an available profile to begin.</p>}
         </div>
       </main>

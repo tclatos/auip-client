@@ -21,10 +21,12 @@ test('task mappings only select discovered profiles with the matching harness', 
   assert.deepEqual(availableHarnesses(task, profiles.slice(0, 1)), ['langchain']);
 });
 
-test('custom events and state are parsed without inventing file or resume endpoints', () => {
+test('custom events and state preserve an explicit clarification identifier', () => {
   assert.deepEqual(parseCustomEvent('artifact', { type: 'file', title: 'Result', content: '/outputs/result.md' }),
     { type: 'file', title: 'Result', content: '/outputs/result.md', language: '' });
   assert.deepEqual(parseCustomEvent('clarification', { question: 'Which year?' }), { question: 'Which year?', context: '' });
+  assert.deepEqual(parseCustomEvent('clarification', { question: 'Which year?', interrupt_id: 'i1' }),
+    { question: 'Which year?', context: '', interrupt_id: 'i1' });
   assert.equal(parseCustomEvent('clarification', { question: '' }), null);
   assert.deepEqual(parseTodos({ todos: [{ content: 'Research', status: 'in_progress' }, { invalid: true }] }),
     [{ content: 'Research', status: 'in_progress' }]);
@@ -38,6 +40,9 @@ test('thread details accept chronological text messages only for the selected id
   assert.throws(() => parseThreadDetail({ ...summary, profile: 'other', messages }, summary));
   assert.throws(() => parseThreadDetail({ ...summary, messages: [{ role: 'tool', content: 'bad' }] }, summary));
   assert.equal(parseThreadDetail({ ...summary, resumable: false, messages }, summary).resumable, false);
+  const pending = { interrupt_id: 'i1', question: 'Which year?' };
+  assert.deepEqual(parseThreadDetail({ ...summary, messages, pending_clarification: pending }, summary).pending_clarification, pending);
+  assert.throws(() => parseThreadDetail({ ...summary, messages, pending_clarification: { question: 'missing id' } }, summary));
   assert.equal(parseThreads([{ ...summary, resumable: undefined }])[0].resumable, false);
 });
 

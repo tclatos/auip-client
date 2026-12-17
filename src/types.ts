@@ -33,6 +33,12 @@ export interface Artifact {
 export interface Clarification {
   question: string;
   context: string;
+  interrupt_id?: string;
+}
+
+export interface PendingClarification {
+  interrupt_id: string;
+  question: string;
 }
 
 export interface ThreadSummary {
@@ -45,6 +51,7 @@ export interface ThreadSummary {
 
 export interface ThreadDetail extends ThreadSummary {
   messages: { role: 'user' | 'assistant'; content: string }[];
+  pending_clarification: PendingClarification | null;
 }
 
 export interface ThreadFile {

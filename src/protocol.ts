@@ -70,7 +70,10 @@ export function parseCustomEvent(name: string, value: unknown): Artifact | Clari
     };
   }
   if (name === 'clarification' && typeof obj.question === 'string' && obj.question) {
-    return { question: obj.question, context: typeof obj.context === 'string' ? obj.context : '' };
+    return {
+      question: obj.question, context: typeof obj.context === 'string' ? obj.context : '',
+      ...(typeof obj.interrupt_id === 'string' && obj.interrupt_id ? { interrupt_id: obj.interrupt_id } : {}),
+    };
   }
   return null;
 }
@@ -116,7 +119,16 @@ export function parseThreadDetail(value: unknown, expected: ThreadSummary): Thre
     }
     return { role: message.role, content: message.content };
   });
-  return { ...thread, messages };
+  let pending_clarification: ThreadDetail['pending_clarification'] = null;
+  if (obj.pending_clarification != null) {
+    const pending = record(obj.pending_clarification);
+    if (!pending || typeof pending.interrupt_id !== 'string' || !pending.interrupt_id ||
+        typeof pending.question !== 'string' || !pending.question) {
+      throw new Error('Invalid pending clarification');
+    }
+    pending_clarification = { interrupt_id: pending.interrupt_id, question: pending.question };
+  }
+  return { ...thread, messages, pending_clarification };
 }
 
 export function validFilename(name: string): boolean {

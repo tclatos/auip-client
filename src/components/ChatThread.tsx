@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ThreadPrimitive,
   ComposerPrimitive,
   MessagePrimitive,
+  useAuiState,
 } from '@assistant-ui/react';
 import ReactMarkdown from 'react-markdown';
 import { useAgUiState } from '@assistant-ui/react-ag-ui';
@@ -70,10 +71,15 @@ interface ChatThreadProps {
   fileEligible: boolean;
   uploads: boolean;
   fileArtifacts: boolean;
+  canResume: boolean;
+  resuming: boolean;
+  onResume: (response: string) => Promise<void>;
 }
 
-export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly, token, threadId, fileEligible, uploads, fileArtifacts }) => {
+export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly, token, threadId, fileEligible, uploads, fileArtifacts, canResume, resuming, onResume }) => {
   const state = useAgUiState<unknown>();
+  const running = useAuiState((current) => current.thread.isRunning);
+  const [answer, setAnswer] = useState('');
   const todos = parseTodos(state);
   return (
     <ThreadPrimitive.Root className="flex flex-col h-full bg-slate-950 text-slate-100 relative">
@@ -130,7 +136,16 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
           <h3 className="font-semibold text-amber-300">Clarification requested</h3>
           <p className="text-sm whitespace-pre-wrap">{clarification.question}</p>
           {clarification.context && <p className="text-xs text-slate-400 whitespace-pre-wrap mt-1">{clarification.context}</p>}
-          <p className="text-xs text-slate-400 mt-2">You can reply below as a new message, but server-side continuity and interrupt resumption are not guaranteed.</p>
+          {canResume && !readOnly ? <form className="mt-2 flex gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            if (answer.trim()) void onResume(answer);
+          }}>
+            <label className="sr-only" htmlFor="clarification-answer">Clarification response</label>
+            <input id="clarification-answer" value={answer} onChange={(event) => setAnswer(event.target.value)}
+              className="flex-1 rounded bg-slate-900 p-2 text-sm" maxLength={16000}
+              disabled={running || resuming} />
+            <button type="submit" disabled={running || resuming || !answer.trim()} className="text-amber-300 disabled:opacity-40">Resume</button>
+          </form> : <p className="text-xs text-slate-400 mt-2">This clarification cannot be resumed through this gateway.</p>}
         </section>}
         {error && <p role="alert" className="max-w-3xl mx-auto text-sm text-rose-300">{error}</p>}
 
@@ -151,8 +166,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
               placeholder={`Message ${agentName}...`}
               className="flex-1 bg-transparent border-none outline-none text-slate-100 placeholder-slate-500 px-3 py-2 text-sm resize-none"
               rows={1}
-              disabled={readOnly}
-              autoFocus={!readOnly}
+              disabled={readOnly || canResume || resuming}
+              autoFocus={!readOnly && !canResume}
             />
 
             <ComposerPrimitive.Send className="bg-indigo-600 hover:bg-indigo-500 text-white p-2.5 rounded-xl transition-colors disabled:opacity-40 disabled:hover:bg-indigo-600 cursor-pointer">
