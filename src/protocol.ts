@@ -1,0 +1,120 @@
+import type { Artifact, Clarification, ProfileInfo, TaskInfo, ThreadDetail, ThreadSummary } from './types.ts';
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+export function normalizeUrl(value: string): string {
+  const url = new URL(value.trim());
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('Use an HTTP(S) server URL without credentials, query, or fragment.');
+  }
+  return url.href.replace(/\/+$/, '');
+}
+
+export function parseProfiles(value: unknown): ProfileInfo[] {
+  if (!Array.isArray(value)) throw new Error('Invalid profiles response');
+  return value.flatMap((item) => {
+    const obj = record(item);
+    if (!obj || typeof obj.key !== 'string' || !obj.key) return [];
+    const flags = record(obj.capabilities);
+    return [{
+      key: obj.key,
+      name: typeof obj.name === 'string' ? obj.name : obj.key,
+      kind: typeof obj.kind === 'string' ? obj.kind : '',
+      description: typeof obj.description === 'string' ? obj.description : '',
+      harness: typeof obj.harness === 'string' ? obj.harness : '',
+      capabilities: flags ? Object.fromEntries(Object.entries(flags).filter(([, flag]) => typeof flag === 'boolean')) as Record<string, boolean> : undefined,
+    }];
+  });
+}
+
+export function parseTasks(value: unknown): TaskInfo[] {
+  if (!Array.isArray(value)) throw new Error('Invalid tasks response');
+  return value.flatMap((item) => {
+    const obj = record(item);
+    const profiles = record(obj?.profiles);
+    if (!obj || typeof obj.key !== 'string' || !obj.key || !profiles) return [];
+    return [{
+      key: obj.key,
+      name: typeof obj.name === 'string' ? obj.name : obj.key,
+      description: typeof obj.description === 'string' ? obj.description : '',
+      profiles: Object.fromEntries(Object.entries(profiles).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0)),
+      skills: strings(obj.skills),
+      mcp_servers: strings(obj.mcp_servers),
+      sandbox: typeof obj.sandbox === 'string' ? obj.sandbox : null,
+    }];
+  });
+}
+
+export function availableHarnesses(task: TaskInfo, profiles: ProfileInfo[]): string[] {
+  return Object.entries(task.profiles)
+    .filter(([harness, key]) => profiles.some((profile) => profile.key === key && profile.harness === harness))
+    .map(([harness]) => harness);
+}
+
+export function parseCustomEvent(name: string, value: unknown): Artifact | Clarification | null {
+  const obj = record(value);
+  if (!obj) return null;
+  if (name === 'artifact' && typeof obj.content === 'string') {
+    return {
+      type: typeof obj.type === 'string' ? obj.type : 'text',
+      title: typeof obj.title === 'string' ? obj.title : '',
+      content: obj.content,
+      language: typeof obj.language === 'string' ? obj.language : '',
+    };
+  }
+  if (name === 'clarification' && typeof obj.question === 'string' && obj.question) {
+    return { question: obj.question, context: typeof obj.context === 'string' ? obj.context : '' };
+  }
+  return null;
+}
+
+export function parseTodos(state: unknown): { content: string; status: string }[] {
+  const todos = record(state)?.todos;
+  if (!Array.isArray(todos)) return [];
+  return todos.flatMap((item) => {
+    const todo = record(item);
+    if (!todo || typeof todo.content !== 'string') return [];
+    return [{ content: todo.content, status: typeof todo.status === 'string' ? todo.status : '' }];
+  });
+}
+
+function threadSummary(value: unknown): ThreadSummary | null {
+  const obj = record(value);
+  if (!obj || typeof obj.thread_id !== 'string' || !obj.thread_id ||
+      typeof obj.profile !== 'string' || !obj.profile ||
+      typeof obj.created_at !== 'string' || typeof obj.updated_at !== 'string') return null;
+  return {
+    thread_id: obj.thread_id, profile: obj.profile, created_at: obj.created_at, updated_at: obj.updated_at,
+    resumable: obj.resumable === true,
+  };
+}
+
+export function parseThreads(value: unknown): ThreadSummary[] {
+  if (!Array.isArray(value)) throw new Error('Invalid thread list response');
+  return value.flatMap((item) => {
+    const thread = threadSummary(item);
+    return thread ? [thread] : [];
+  });
+}
+
+export function parseThreadDetail(value: unknown, expected: ThreadSummary): ThreadDetail {
+  const obj = record(value);
+  const thread = threadSummary(value);
+  if (!obj || !thread || thread.thread_id !== expected.thread_id || thread.profile !== expected.profile ||
+      !Array.isArray(obj.messages)) throw new Error('Invalid thread detail response');
+  const messages: ThreadDetail['messages'] = obj.messages.map((item) => {
+    const message = record(item);
+    if (!message || (message.role !== 'user' && message.role !== 'assistant') || typeof message.content !== 'string') {
+      throw new Error('Invalid thread message');
+    }
+    return { role: message.role, content: message.content };
+  });
+  return { ...thread, messages };
+}

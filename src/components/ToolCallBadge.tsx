@@ -3,8 +3,8 @@ import { Wrench, CheckCircle2, ChevronDown, ChevronRight, Loader2 } from 'lucide
 
 interface ToolCallBadgeProps {
   toolName: string;
-  args?: any;
-  result?: any;
+  args?: unknown;
+  result?: unknown;
   isExecuting?: boolean;
 }
 
@@ -32,7 +32,7 @@ export const ToolCallBadge: React.FC<ToolCallBadgeProps> = ({
             <Wrench className="w-4 h-4 text-amber-400" />
           )}
           <span className="font-mono font-semibold">{toolName}</span>
-          {result && !isExecuting && (
+          {result != null && !isExecuting && (
             <span className="flex items-center gap-1 text-[10px] text-emerald-400 bg-emerald-950/40 px-1.5 py-0.5 rounded border border-emerald-500/20">
               <CheckCircle2 className="w-3 h-3" /> complete
             </span>
@@ -47,7 +47,7 @@ export const ToolCallBadge: React.FC<ToolCallBadgeProps> = ({
 
       {isOpen && (
         <div className="p-3 border-t border-amber-500/10 space-y-2 bg-slate-950/40 font-mono text-[11px]">
-          {args && (
+          {args != null && (
             <div>
               <span className="text-slate-400 font-semibold block mb-1">Arguments:</span>
               <pre className="bg-slate-900 p-2 rounded-lg text-amber-200 overflow-x-auto whitespace-pre-wrap">
@@ -56,7 +56,7 @@ export const ToolCallBadge: React.FC<ToolCallBadgeProps> = ({
             </div>
           )}
 
-          {result && (
+          {result != null && (
             <div>
               <span className="text-slate-400 font-semibold block mb-1">Result:</span>
               <pre className="bg-slate-900 p-2 rounded-lg text-emerald-300 overflow-x-auto whitespace-pre-wrap max-h-48">

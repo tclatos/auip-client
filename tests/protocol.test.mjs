@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HttpAgent } from '@ag-ui/client';
+import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks, parseThreadDetail, parseThreads, parseTodos } from '../src/protocol.ts';
+
+test('URL validation preserves a deployment prefix and rejects unsafe URL forms', () => {
+  assert.equal(normalizeUrl(' https://example.test/gateway/ '), 'https://example.test/gateway');
+  for (const url of ['javascript:alert(1)', 'https://user:pass@example.test', 'https://example.test/?token=x']) {
+    assert.throws(() => normalizeUrl(url));
+  }
+});
+
+test('task mappings only select discovered profiles with the matching harness', () => {
+  const profiles = parseProfiles([
+    { key: 'research', name: 'Research', harness: 'langchain', capabilities: { uploads: false } },
+    { key: 'deep', name: 'Deep', harness: 'deerflow' },
+  ]);
+  const [task] = parseTasks([{ key: 'research-task', profiles: { langchain: 'research', deerflow: 'deep', other: 'research' } }]);
+  assert.deepEqual(availableHarnesses(task, profiles), ['langchain', 'deerflow']);
+  assert.equal(profiles[0].capabilities.uploads, false);
+  assert.deepEqual(availableHarnesses(task, profiles.slice(0, 1)), ['langchain']);
+});
+
+test('custom events and state are parsed without inventing file or resume endpoints', () => {
+  assert.deepEqual(parseCustomEvent('artifact', { type: 'file', title: 'Result', content: '/outputs/result.md' }),
+    { type: 'file', title: 'Result', content: '/outputs/result.md', language: '' });
+  assert.deepEqual(parseCustomEvent('clarification', { question: 'Which year?' }), { question: 'Which year?', context: '' });
+  assert.equal(parseCustomEvent('clarification', { question: '' }), null);
+  assert.deepEqual(parseTodos({ todos: [{ content: 'Research', status: 'in_progress' }, { invalid: true }] }),
+    [{ content: 'Research', status: 'in_progress' }]);
+});
+
+test('thread details accept chronological text messages only for the selected id and profile', () => {
+  const summary = { thread_id: 'thread/1', profile: 'research', created_at: 'a', updated_at: 'b', resumable: true };
+  const messages = [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'Answer' }];
+  assert.deepEqual(parseThreads([summary, { thread_id: 'invalid' }]), [summary]);
+  assert.deepEqual(parseThreadDetail({ ...summary, messages }, summary).messages, messages);
+  assert.throws(() => parseThreadDetail({ ...summary, profile: 'other', messages }, summary));
+  assert.throws(() => parseThreadDetail({ ...summary, messages: [{ role: 'tool', content: 'bad' }] }, summary));
+  assert.equal(parseThreadDetail({ ...summary, resumable: false, messages }, summary).resumable, false);
+  assert.equal(parseThreads([{ ...summary, resumable: undefined }])[0].resumable, false);
+});
+
+test('real HttpAgent delivers server custom events to a persistent subscriber', async () => {
+  const received = [];
+  let request;
+  const agent = new HttpAgent({
+    url: 'https://example.test/agent?profile=research',
+    threadId: 'thread-1',
+    headers: { Authorization: 'Bearer test-token' },
+    fetch: async (url, init) => {
+      request = { url, init };
+      const events = [
+        { type: 'RUN_STARTED', threadId: 'thread-1', runId: 'run-1' },
+        { type: 'CUSTOM', name: 'clarification', value: { question: 'Which year?' } },
+        { type: 'CUSTOM', name: 'artifact', value: { type: 'text', content: 'report' } },
+        { type: 'RUN_FINISHED', threadId: 'thread-1', runId: 'run-1' },
+      ];
+      return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    },
+  });
+  const subscription = agent.subscribe({ onCustomEvent: ({ event }) => received.push(event.name) });
+  await agent.runAgent({ runId: 'run-1' }, {});
+  subscription.unsubscribe();
+  assert.deepEqual(received, ['clarification', 'artifact']);
+  assert.equal(request.url, 'https://example.test/agent?profile=research');
+  assert.equal(new Headers(request.init.headers).get('authorization'), 'Bearer test-token');
+  assert.equal(JSON.parse(request.init.body).threadId, 'thread-1');
+});

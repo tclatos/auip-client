@@ -1,92 +1,77 @@
-import React from 'react';
-import { Bot, Cpu, Layers, Wifi, WifiOff } from 'lucide-react';
-import type { ProfileInfo } from '../types';
+import React, { useState } from 'react';
+import { Bot, Wifi, WifiOff } from 'lucide-react';
+import { normalizeUrl } from '../protocol';
+import type { ProfileInfo, TaskInfo } from '../types';
 
 interface HeaderProps {
+  url: string;
+  onConnect: (url: string, token: string) => void;
   profiles: ProfileInfo[];
   selectedProfile: string;
-  onSelectProfile: (profileKey: string) => void;
+  onSelectProfile: (key: string) => void;
+  tasks: TaskInfo[];
+  selectedTask: string;
+  onSelectTask: (key: string) => void;
+  harnesses: string[];
+  harness: string;
+  onSelectHarness: (harness: string) => void;
   isOnline: boolean;
-  isLoadingProfiles: boolean;
+  isLoading: boolean;
 }
 
-export const Header: React.FC<HeaderProps> = ({
-  profiles,
-  selectedProfile,
-  onSelectProfile,
-  isOnline,
-  isLoadingProfiles,
-}) => {
-  const currentProfile = profiles.find((p) => p.key === selectedProfile);
-
+export const Header: React.FC<HeaderProps> = (props) => {
+  const [url, setUrl] = useState(props.url);
+  const [token, setToken] = useState('');
+  const [error, setError] = useState('');
+  const selectClass = 'bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm';
   return (
-    <header className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-20">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/20">
-          <Bot className="w-6 h-6 text-white" />
-        </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-lg font-bold text-slate-100 tracking-tight">GenAI Toolkit</h1>
-            <span className="text-xs px-2 py-0.5 rounded-full font-mono bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
-              AUIP / AG-UI
-            </span>
-          </div>
-          <p className="text-xs text-slate-400">Agent-User Interaction Protocol Web Client</p>
-        </div>
+    <header className="px-4 md:px-6 py-3 border-b border-slate-800 bg-slate-950 space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Bot className="w-6 h-6 text-indigo-400" />
+        <h1 className="font-bold">GenAI Toolkit · AUIP</h1>
+        <span className="flex items-center gap-1 text-xs text-slate-400" title={props.url}>
+          {props.isOnline ? <Wifi size={14} /> : <WifiOff size={14} />}
+          {props.isLoading ? 'Connecting' : props.isOnline ? 'Online' : 'Offline'}
+        </span>
+        <details className="text-sm">
+          <summary className="cursor-pointer text-indigo-300">Server settings</summary>
+          <form className="flex flex-wrap items-end gap-2 mt-2" onSubmit={(event) => {
+            event.preventDefault();
+            try { props.onConnect(normalizeUrl(url), token.trim()); setError(''); }
+            catch (err) { setError(err instanceof Error ? err.message : 'Invalid URL'); }
+          }}>
+            <label className="flex flex-col gap-1">Server URL
+              <input className={selectClass} value={url} onChange={(event) => setUrl(event.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1">Bearer token (optional)
+              <input className={selectClass} type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} />
+            </label>
+            <button className="bg-indigo-600 rounded px-3 py-1" type="submit">Connect</button>
+            {error && <span role="alert" className="text-rose-300">{error}</span>}
+          </form>
+        </details>
       </div>
-
-      <div className="flex items-center gap-4">
-        {/* Profile Selector */}
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 focus-within:border-indigo-500 transition-colors">
-          <Layers className="w-4 h-4 text-indigo-400" />
-          <span className="text-xs text-slate-400 font-medium">Profile:</span>
-          {isLoadingProfiles ? (
-            <span className="text-xs text-slate-500 animate-pulse">Loading profiles...</span>
-          ) : (
-            <select
-              value={selectedProfile}
-              onChange={(e) => onSelectProfile(e.target.value)}
-              className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer font-medium pr-2"
-            >
-              {profiles.map((p) => (
-                <option key={p.key} value={p.key} className="bg-slate-900 text-slate-200">
-                  {p.name} ({p.kind || p.harness})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {/* Selected Profile Badge */}
-        {currentProfile && (
-          <div className="hidden md:flex items-center gap-1.5 text-xs text-slate-400 bg-slate-900/60 px-2.5 py-1.5 rounded-lg border border-slate-800/80">
-            <Cpu className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="text-slate-300 font-mono">{currentProfile.harness}</span>
-          </div>
-        )}
-
-        {/* Server Status Indicator */}
-        <div
-          className={`flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-lg border ${
-            isOnline
-              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-              : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-          }`}
-          title={isOnline ? 'Server connected on localhost:8000' : 'Cannot reach localhost:8000'}
-        >
-          {isOnline ? (
-            <>
-              <Wifi className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline font-medium">Server Online</span>
-            </>
-          ) : (
-            <>
-              <WifiOff className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline font-medium">Server Offline</span>
-            </>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        {props.tasks.length > 0 && <label>Task{' '}
+          <select className={selectClass} value={props.selectedTask} onChange={(event) => props.onSelectTask(event.target.value)}>
+            <option value="">Direct profile</option>
+            {props.tasks.map((task) => <option key={task.key} value={task.key}>{task.name}</option>)}
+          </select>
+        </label>}
+        {props.selectedTask && <label>Harness{' '}
+          <select className={selectClass} value={props.harnesses.includes(props.harness) ? props.harness : ''}
+            onChange={(event) => props.onSelectHarness(event.target.value)} disabled={!props.harnesses.length}>
+            {!props.harnesses.length && <option value="">Unavailable</option>}
+            {props.harnesses.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </label>}
+        <label>Profile{' '}
+          <select className={selectClass} value={props.selectedProfile} onChange={(event) => props.onSelectProfile(event.target.value)} disabled={!props.profiles.length}>
+            {!props.profiles.length && <option value="">Unavailable</option>}
+            {props.profiles.map((profile) => <option key={profile.key} value={profile.key}>{profile.name} ({profile.harness || profile.kind})</option>)}
+          </select>
+        </label>
+        <span className="text-xs text-slate-500">Changing server or profile starts a new conversation.</span>
       </div>
     </header>
   );

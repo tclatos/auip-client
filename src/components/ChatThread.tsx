@@ -5,9 +5,12 @@ import {
   MessagePrimitive,
 } from '@assistant-ui/react';
 import ReactMarkdown from 'react-markdown';
+import { useAgUiState } from '@assistant-ui/react-ag-ui';
 import { User, Bot, Send, Square, Sparkles } from 'lucide-react';
 import { ReasoningBlock } from './ReasoningBlock';
 import { ToolCallBadge } from './ToolCallBadge';
+import { parseTodos } from '../protocol';
+import type { Artifact, Clarification } from '../types';
 
 const UserMessage: React.FC = () => {
   return (
@@ -43,7 +46,7 @@ const AssistantMessage: React.FC = () => {
             ),
             Reasoning: ({ text }) => <ReasoningBlock text={text} />,
             tools: {
-              Fallback: ({ toolName, args, result }: any) => (
+              Fallback: ({ toolName, args, result }) => (
                 <ToolCallBadge toolName={toolName} args={args} result={result} />
               ),
             },
@@ -56,9 +59,16 @@ const AssistantMessage: React.FC = () => {
 
 interface ChatThreadProps {
   agentName: string;
+  backendUrl: string;
+  artifacts: Artifact[];
+  clarification: Clarification | null;
+  error: string;
+  readOnly: boolean;
 }
 
-export const ChatThread: React.FC<ChatThreadProps> = ({ agentName }) => {
+export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, artifacts, clarification, error, readOnly }) => {
+  const state = useAgUiState<unknown>();
+  const todos = parseTodos(state);
   return (
     <ThreadPrimitive.Root className="flex flex-col h-full bg-slate-950 text-slate-100 relative">
       <ThreadPrimitive.Viewport className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-4">
@@ -79,8 +89,8 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName }) => {
                 Stream assistant output incrementally over Server-Sent Events.
               </div>
               <div className="bg-slate-900/60 border border-slate-800/80 p-3 rounded-xl text-xs text-slate-300">
-                <span className="font-semibold text-cyan-400 block mb-0.5">🧠 Chain-of-Thought</span>
-                Inspect agent thinking traces and subagent step transitions.
+                <span className="font-semibold text-cyan-400 block mb-0.5">🧠 Reasoning</span>
+                Inspect reasoning when the server emits it.
               </div>
               <div className="bg-slate-900/60 border border-slate-800/80 p-3 rounded-xl text-xs text-slate-300">
                 <span className="font-semibold text-amber-400 block mb-0.5">🛠️ Tool & Sandbox Execution</span>
@@ -97,6 +107,26 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName }) => {
           }}
         />
 
+        {todos.length > 0 && <section aria-label="Agent todos" className="max-w-3xl mx-auto p-4 rounded-xl border border-slate-700 bg-slate-900">
+          <h3 className="font-semibold text-sm mb-2">Plan</h3>
+          <ul className="space-y-1 text-sm">{todos.map((todo, index) =>
+            <li key={`${index}-${todo.content}`}><span className="text-cyan-400">{todo.status || 'pending'}</span> · {todo.content}</li>)}</ul>
+        </section>}
+        {artifacts.length > 0 && <section aria-label="Artifacts" className="max-w-3xl mx-auto space-y-2">
+          <h3 className="font-semibold text-sm">Artifacts</h3>
+          {artifacts.map((artifact, index) => <details key={index} className="p-3 rounded-xl border border-slate-700 bg-slate-900">
+            <summary className="cursor-pointer text-sm">{artifact.title || `Artifact ${index + 1}`} ({artifact.type})</summary>
+            <pre className="mt-2 text-xs whitespace-pre-wrap break-words overflow-auto">{artifact.content}</pre>
+          </details>)}
+        </section>}
+        {clarification && <section role="status" className="max-w-3xl mx-auto p-4 rounded-xl border border-amber-700 bg-amber-950/30">
+          <h3 className="font-semibold text-amber-300">Clarification requested</h3>
+          <p className="text-sm whitespace-pre-wrap">{clarification.question}</p>
+          {clarification.context && <p className="text-xs text-slate-400 whitespace-pre-wrap mt-1">{clarification.context}</p>}
+          <p className="text-xs text-slate-400 mt-2">You can reply below as a new message, but server-side continuity and interrupt resumption are not guaranteed.</p>
+        </section>}
+        {error && <p role="alert" className="max-w-3xl mx-auto text-sm text-rose-300">{error}</p>}
+
         <ThreadPrimitive.If running>
           <div className="flex items-center gap-2 max-w-3xl mr-auto ml-11 text-xs text-slate-400">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
@@ -108,12 +138,14 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName }) => {
       {/* Composer Input Area */}
       <div className="p-4 md:px-8 border-t border-slate-800/80 bg-slate-950/90 backdrop-blur">
         <div className="max-w-3xl mx-auto">
+          {readOnly && <p role="status" className="text-sm text-amber-300 mb-2">This thread cannot be resumed. Its completed messages are read-only; choose New to continue.</p>}
           <ComposerPrimitive.Root className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-2xl p-2 focus-within:border-indigo-500/80 focus-within:ring-1 focus-within:ring-indigo-500/40 transition-all shadow-lg">
             <ComposerPrimitive.Input
               placeholder={`Message ${agentName}...`}
               className="flex-1 bg-transparent border-none outline-none text-slate-100 placeholder-slate-500 px-3 py-2 text-sm resize-none"
               rows={1}
-              autoFocus
+              disabled={readOnly}
+              autoFocus={!readOnly}
             />
 
             <ComposerPrimitive.Send className="bg-indigo-600 hover:bg-indigo-500 text-white p-2.5 rounded-xl transition-colors disabled:opacity-40 disabled:hover:bg-indigo-600 cursor-pointer">
@@ -126,7 +158,7 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName }) => {
           </ComposerPrimitive.Root>
 
           <p className="text-[11px] text-slate-500 text-center mt-2 font-mono">
-            Protocol: AG-UI 1.0 (SSE) • Backend: http://localhost:8000/agent
+            Protocol: AG-UI (SSE) • Backend: {backendUrl}/agent
           </p>
         </div>
       </div>

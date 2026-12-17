@@ -1,100 +1,204 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AssistantRuntimeProvider } from '@assistant-ui/react';
+import { AssistantRuntimeProvider, ExportedMessageRepository } from '@assistant-ui/react';
 import { useAgUiRuntime } from '@assistant-ui/react-ag-ui';
 import { HttpAgent } from '@ag-ui/client';
-import { Header } from './components/Header';
 import { ChatThread } from './components/ChatThread';
-import type { ProfileInfo, ServerHealth } from './types';
+import { Header } from './components/Header';
+import { ThreadHistory } from './components/ThreadHistory';
+import { availableHarnesses, normalizeUrl, parseCustomEvent, parseProfiles, parseTasks } from './protocol';
+import type { Artifact, Clarification, ProfileInfo, ServerHealth, TaskInfo, ThreadDetail } from './types';
 
-const DEFAULT_BACKEND_URL = 'http://localhost:8000';
+const DEFAULT_URL = import.meta.env.VITE_AUIP_URL || 'http://localhost:8000';
 
-const FALLBACK_PROFILES: ProfileInfo[] = [
-  { key: 'research', name: 'Research Agent', kind: 'DeepAgent', description: 'Autonomous research agent with web & file tools', harness: 'langchain' },
-  { key: 'coding', name: 'Coding Agent', kind: 'DeepAgent', description: 'CodeAct Python sandbox agent', harness: 'langchain' },
-  { key: 'browser_agent', name: 'Browser Agent', kind: 'DeepAgent', description: 'Playwright autonomous browser agent', harness: 'langchain' },
-  { key: 'fake', name: 'Fake Test Agent', kind: 'React', description: 'Fast offline mock agent for testing', harness: 'langchain' },
-];
+interface ChatThreadState {
+  id: string;
+  instance: string;
+  messages: ThreadDetail['messages'];
+  restored: boolean;
+  resumable: boolean;
+}
 
-export const App: React.FC = () => {
-  const [profiles, setProfiles] = useState<ProfileInfo[]>(FALLBACK_PROFILES);
-  const [selectedProfile, setSelectedProfile] = useState<string>('research');
-  const [isOnline, setIsOnline] = useState<boolean>(false);
-  const [isLoadingProfiles, setIsLoadingProfiles] = useState<boolean>(true);
+interface ChatSessionProps {
+  url: string;
+  token: string;
+  profile: ProfileInfo;
+  thread: ChatThreadState;
+}
 
-  // Check backend health and fetch discoverable profiles
+const ChatSession: React.FC<ChatSessionProps> = ({ url, token, profile, thread }) => {
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [clarification, setClarification] = useState<Clarification | null>(null);
+  const [error, setError] = useState('');
+  const agent = useMemo(() => new HttpAgent({
+    url: `${url}/agent?profile=${encodeURIComponent(profile.key)}`,
+    threadId: thread.id,
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  }), [url, token, profile.key, thread.id]);
+  const history = useMemo(() => thread.restored ? {
+    load: async () => ExportedMessageRepository.fromArray(thread.messages),
+    append: async () => {},
+  } : undefined, [thread]);
+  // The adapter and client currently depend on different @ag-ui/core versions.
+  const runtime = useAgUiRuntime({
+    agent: agent as unknown as Parameters<typeof useAgUiRuntime>[0]['agent'],
+    onError: (err) => setError(err.message),
+    isSendDisabled: !thread.resumable,
+    adapters: { history },
+  });
+
   useEffect(() => {
-    let isMounted = true;
-
-    async function checkHealthAndProfiles() {
-      try {
-        const healthRes = await fetch(`${DEFAULT_BACKEND_URL}/health`);
-        if (healthRes.ok) {
-          const healthData: ServerHealth = await healthRes.json();
-          if (isMounted) {
-            setIsOnline(true);
-            if (healthData.default_profile && !selectedProfile) {
-              setSelectedProfile(healthData.default_profile);
-            }
-          }
-
-          const profilesRes = await fetch(`${DEFAULT_BACKEND_URL}/profiles`);
-          if (profilesRes.ok) {
-            const profilesData: ProfileInfo[] = await profilesRes.json();
-            if (isMounted && profilesData.length > 0) {
-              setProfiles(profilesData);
-              if (!profilesData.some((p) => p.key === selectedProfile)) {
-                setSelectedProfile(profilesData[0].key);
-              }
-            }
-          }
-        } else {
-          if (isMounted) setIsOnline(false);
-        }
-      } catch {
-        if (isMounted) setIsOnline(false);
-      } finally {
-        if (isMounted) setIsLoadingProfiles(false);
-      }
-    }
-
-    checkHealthAndProfiles();
-    const interval = setInterval(checkHealthAndProfiles, 10000);
-
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
-
-  // Create HttpAgent pointing to AG-UI endpoint with selected profile
-  const agent = useMemo(() => {
-    return new HttpAgent({
-      url: `${DEFAULT_BACKEND_URL}/agent?profile=${encodeURIComponent(selectedProfile)}`,
-      headers: {
-        'x-agent-profile': selectedProfile,
+    const subscription = agent.subscribe({
+      onRunInitialized: () => { setError(''); setClarification(null); },
+      onCustomEvent: ({ event }) => {
+        const result = parseCustomEvent(event.name, event.value);
+        if (result && 'content' in result) setArtifacts((items) => [...items, result]);
+        if (result && 'question' in result) setClarification(result);
       },
     });
-  }, [selectedProfile]);
+    return () => { subscription.unsubscribe(); agent.abortRun(); };
+  }, [agent]);
 
-  // Connect AG-UI runtime adapter
-  const runtime = useAgUiRuntime({ agent: agent as any });
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ChatThread agentName={profile.name} backendUrl={url} artifacts={artifacts}
+        clarification={clarification} error={error} readOnly={!thread.resumable} />
+    </AssistantRuntimeProvider>
+  );
+};
+
+export const App: React.FC = () => {
+  const [url, setUrl] = useState(() => {
+    try { return normalizeUrl(localStorage.getItem('auip-url') || DEFAULT_URL); }
+    catch { return 'http://localhost:8000'; }
+  });
+  const [token, setToken] = useState('');
+  const [profiles, setProfiles] = useState<ProfileInfo[]>([]);
+  const [tasks, setTasks] = useState<TaskInfo[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState('');
+  const [selectedTask, setSelectedTask] = useState('');
+  const [harness, setHarness] = useState('');
+  const [online, setOnline] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [thread, setThread] = useState<ChatThreadState>(() => ({ id: crypto.randomUUID(), instance: crypto.randomUUID(), messages: [], restored: false, resumable: true }));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const headers = token ? { Authorization: `Bearer ${token}` } : undefined;
+    async function discover() {
+      setLoading(true);
+      setOnline(false);
+      setProfiles([]);
+      setTasks([]);
+      setSelectedProfile('');
+      setSelectedTask('');
+      setNotice('');
+      try {
+        const [healthResponse, profilesResponse, tasksResponse] = await Promise.all([
+          fetch(`${url}/health`, { headers, signal: controller.signal }),
+          fetch(`${url}/profiles`, { headers, signal: controller.signal }),
+          fetch(`${url}/tasks`, { headers, signal: controller.signal }).catch(() => null),
+        ]);
+        if (!healthResponse.ok || !profilesResponse.ok) throw new Error(`Discovery failed (health ${healthResponse.status}, profiles ${profilesResponse.status})`);
+        const health: ServerHealth = await healthResponse.json();
+        const foundProfiles = parseProfiles(await profilesResponse.json());
+        let foundTasks: TaskInfo[] = [];
+        let taskNotice = '';
+        if (tasksResponse?.ok) {
+          try { foundTasks = parseTasks(await tasksResponse.json()); }
+          catch { taskNotice = 'Task catalog response is invalid; select a profile instead.'; }
+        } else if (tasksResponse && tasksResponse.status !== 404 && tasksResponse.status !== 405) {
+          taskNotice = `Task catalog unavailable (HTTP ${tasksResponse.status}); select a profile instead.`;
+        } else if (!tasksResponse) {
+          taskNotice = 'Task catalog unavailable; select a profile instead.';
+        }
+        if (controller.signal.aborted) return;
+        setProfiles(foundProfiles);
+        setTasks(foundTasks);
+        setSelectedProfile(foundProfiles.find((p) => p.key === health.default_profile)?.key || foundProfiles[0]?.key || '');
+        setOnline(true);
+        setNotice(taskNotice || (foundProfiles.length ? '' : 'No profiles are available on this server.'));
+      } catch (error) {
+        if (!controller.signal.aborted) setNotice(error instanceof Error ? error.message : 'Server discovery failed.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void discover();
+    return () => controller.abort();
+  }, [url, token, refresh]);
 
   const currentProfile = profiles.find((p) => p.key === selectedProfile);
+  const currentTask = tasks.find((task) => task.key === selectedTask);
+  const harnesses = currentTask ? availableHarnesses(currentTask, profiles) : [];
+  const hasThreadHistory = online && profiles.some((profile) => profile.capabilities?.thread_history === true);
+
+  function newThread() {
+    setThread({ id: crypto.randomUUID(), instance: crypto.randomUUID(), messages: [], restored: false, resumable: true });
+  }
+
+  function selectTask(key: string) {
+    setSelectedTask(key);
+    const task = tasks.find((item) => item.key === key);
+    if (!task) return;
+    const choices = availableHarnesses(task, profiles);
+    const choice = choices.includes(harness) ? harness : choices[0] || '';
+    setHarness(choice);
+    if (choice && task.profiles[choice] !== selectedProfile) {
+      setSelectedProfile(task.profiles[choice]);
+      newThread();
+    }
+  }
+
+  function selectHarness(choice: string) {
+    setHarness(choice);
+    if (currentTask && harnesses.includes(choice) && currentTask.profiles[choice] !== selectedProfile) {
+      setSelectedProfile(currentTask.profiles[choice]);
+      newThread();
+    }
+  }
+
+  function connect(newUrl: string, newToken: string) {
+    setOnline(false);
+    setProfiles([]);
+    setTasks([]);
+    setUrl(newUrl);
+    setToken(newToken);
+    localStorage.setItem('auip-url', newUrl);
+    newThread();
+    setRefresh((n) => n + 1);
+  }
 
   return (
     <div className="flex flex-col h-screen w-full bg-slate-950 text-slate-100 font-sans overflow-hidden">
-      <Header
-        profiles={profiles}
-        selectedProfile={selectedProfile}
-        onSelectProfile={setSelectedProfile}
-        isOnline={isOnline}
-        isLoadingProfiles={isLoadingProfiles}
-      />
-
-      <main className="flex-1 overflow-hidden relative">
-        <AssistantRuntimeProvider runtime={runtime}>
-          <ChatThread agentName={currentProfile?.name || selectedProfile} />
-        </AssistantRuntimeProvider>
+      <Header url={url} onConnect={connect} profiles={profiles} selectedProfile={selectedProfile}
+        onSelectProfile={(key) => { setSelectedTask(''); if (key !== selectedProfile) { setSelectedProfile(key); newThread(); } }}
+        tasks={tasks} selectedTask={selectedTask} onSelectTask={selectTask}
+        harnesses={harnesses} harness={harness} onSelectHarness={selectHarness}
+        isOnline={online} isLoading={loading} />
+      {notice && <div role="status" className="px-6 py-2 text-sm text-amber-300 bg-slate-900">{notice}</div>}
+      {currentTask && <div className="px-6 py-2 text-xs text-slate-400 bg-slate-900">
+        <span>{currentTask.description} {harnesses.length === 0 && 'No mapped profile is available on this server.'}</span>
+        {(currentTask.skills.length > 0 || currentTask.mcp_servers.length > 0 || currentTask.sandbox) &&
+          <span> · Skills: {currentTask.skills.join(', ') || 'none'} · MCP: {currentTask.mcp_servers.join(', ') || 'none'} · Sandbox: {currentTask.sandbox || 'none'}</span>}
+      </div>}
+      {currentProfile?.capabilities && <div className="px-6 py-1 text-xs text-slate-400">
+        Advertised capabilities: {Object.entries(currentProfile.capabilities).map(([name, enabled]) => `${name}: ${enabled ? 'yes' : 'no'}`).join(' · ') || 'none'}
+      </div>}
+      <main className="flex flex-col md:flex-row flex-1 overflow-hidden relative">
+        {hasThreadHistory && <ThreadHistory key={`${url}|${refresh}|${selectedProfile}`} url={url} token={token}
+          profiles={profiles} activeId={thread.id} onNew={newThread} onOpen={(detail) => {
+            setSelectedTask('');
+            setSelectedProfile(detail.profile);
+            setThread({ id: detail.thread_id, instance: crypto.randomUUID(), messages: detail.messages, restored: true, resumable: detail.resumable });
+          }} />}
+        <div className="flex-1 min-h-0 overflow-hidden">
+          {currentProfile && (!currentTask || harnesses.length > 0) ? (
+            <ChatSession key={`${url}|${selectedProfile}|${refresh}|${thread.instance}`} url={url} token={token}
+              profile={currentProfile} thread={thread} />
+          ) : <p className="p-8 text-slate-400">Connect to a server and select an available profile to begin.</p>}
+        </div>
       </main>
     </div>
   );
