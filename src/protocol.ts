@@ -29,6 +29,7 @@ export function parseProfiles(value: unknown): ProfileInfo[] {
       kind: typeof obj.kind === 'string' ? obj.kind : '',
       description: typeof obj.description === 'string' ? obj.description : '',
       harness: typeof obj.harness === 'string' ? obj.harness : '',
+      llm: typeof obj.llm === 'string' && obj.llm.trim() ? obj.llm : null,
       capabilities: flags ? Object.fromEntries(Object.entries(flags).filter(([, flag]) => typeof flag === 'boolean')) as Record<string, boolean> : undefined,
     }];
   });

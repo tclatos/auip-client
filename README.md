@@ -33,6 +33,19 @@ The client sends the mapped profile key to `/agent?profile=...`; task metadata
 is informational and is not sent or applied separately. Without `/tasks`,
 profile selection still works. Optional boolean profile `capabilities` are
 displayed, but do not imply unsupported API endpoints exist.
+The selected profile's `llm` identifier is displayed beside the profile selector;
+older servers without this metadata show **Not reported by server**.
+
+Submitted prompts are kept in browser local storage (the latest 100 entries,
+with consecutive duplicates omitted), across conversations and page reloads.
+Use **Up/Down** in the message box to recall them and return to your unsent draft.
+In multiline text, history navigation only applies on the first/last line;
+Shift+Enter still inserts a newline. History is local to this browser origin,
+not synced or sent to the server until you submit a recalled prompt. Prompts
+are stored unencrypted on the user's disk by the browser; avoid sensitive
+content on shared devices. Clear the `auip-prompt-history` local storage key
+using browser developer tools to remove it. Private browsing or browser storage
+cleanup may discard it. Storage failures are displayed without preventing chat.
 
 Each new conversation uses a new AG-UI thread ID. Changing profile/server,
 reconnecting, choosing **New**, or opening another thread starts a different

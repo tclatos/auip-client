@@ -4,6 +4,7 @@ import {
   ComposerPrimitive,
   MessagePrimitive,
   useAuiState,
+  useAui,
 } from '@assistant-ui/react';
 import ReactMarkdown from 'react-markdown';
 import { useAgUiState } from '@assistant-ui/react-ag-ui';
@@ -12,6 +13,7 @@ import { ReasoningBlock } from './ReasoningBlock';
 import { ToolCallBadge } from './ToolCallBadge';
 import { ThreadFiles } from './ThreadFiles';
 import { parseTodos } from '../protocol';
+import { PromptHistory } from '../promptHistory';
 import type { Artifact, Clarification, Subagent } from '../types';
 
 const UserMessage: React.FC = () => {
@@ -82,6 +84,49 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
   const state = useAgUiState<unknown>();
   const running = useAuiState((current) => current.thread.isRunning);
   const [answer, setAnswer] = useState('');
+  const aui = useAui();
+  const [savedHistory] = useState(() => {
+    const history = new PromptHistory();
+    try {
+      history.load(localStorage);
+      return { history, error: '' };
+    }
+    catch (err) {
+      return { history, error: `Prompt history could not be loaded: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  });
+  const [historyError, setHistoryError] = useState(savedHistory.error);
+
+  function rememberPrompt() {
+    const composer = aui.composer.getState();
+    if (!composer.canSend) return;
+    try {
+      savedHistory.history.remember(composer.text, localStorage);
+      setHistoryError('');
+    } catch (err) {
+      setHistoryError(`Prompt history could not be saved: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  function navigateHistory(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.defaultPrevented || event.nativeEvent.isComposing ||
+        event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+        (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    const input = event.currentTarget;
+    const { value, selectionStart, selectionEnd } = input;
+    if (selectionStart !== selectionEnd) return;
+    const up = event.key === 'ArrowUp';
+    if (up ? value.slice(0, selectionStart).includes('\n') : value.slice(selectionEnd).includes('\n')) return;
+    const text = savedHistory.history.navigate(up ? 'up' : 'down', value);
+    if (text === null) return;
+    event.preventDefault();
+    aui.composer.setText(text);
+    requestAnimationFrame(() => {
+      const caret = up ? 0 : text.length;
+      input.setSelectionRange(caret, caret);
+    });
+  }
+
   const todos = reportedTodos ?? parseTodos(state);
   return (
     <ThreadPrimitive.Root className="flex flex-col h-full bg-slate-950 text-slate-100 relative">
@@ -168,16 +213,19 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
       <div className="p-4 md:px-8 border-t border-slate-800/80 bg-slate-950/90 backdrop-blur">
         <div className="max-w-3xl mx-auto">
           {readOnly && <p role="status" className="text-sm text-amber-300 mb-2">This thread cannot be resumed. Its completed messages are read-only; choose New to continue.</p>}
-          <ComposerPrimitive.Root className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-2xl p-2 focus-within:border-indigo-500/80 focus-within:ring-1 focus-within:ring-indigo-500/40 transition-all shadow-lg">
+          {historyError && <p role="alert" className="text-sm text-amber-300 mb-2">{historyError}</p>}
+          <ComposerPrimitive.Root onSubmit={rememberPrompt} className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-2xl p-2 focus-within:border-indigo-500/80 focus-within:ring-1 focus-within:ring-indigo-500/40 transition-all shadow-lg">
             <ComposerPrimitive.Input
               placeholder={`Message ${agentName}...`}
               className="flex-1 bg-transparent border-none outline-none text-slate-100 placeholder-slate-500 px-3 py-2 text-sm resize-none"
               rows={1}
               disabled={readOnly || canResume || resuming}
               autoFocus={!readOnly && !canResume}
+              onKeyDown={navigateHistory}
+              aria-describedby="prompt-history-hint"
             />
 
-            <ComposerPrimitive.Send className="bg-indigo-600 hover:bg-indigo-500 text-white p-2.5 rounded-xl transition-colors disabled:opacity-40 disabled:hover:bg-indigo-600 cursor-pointer">
+            <ComposerPrimitive.Send onClick={rememberPrompt} className="bg-indigo-600 hover:bg-indigo-500 text-white p-2.5 rounded-xl transition-colors disabled:opacity-40 disabled:hover:bg-indigo-600 cursor-pointer">
               <Send className="w-4 h-4" />
             </ComposerPrimitive.Send>
 
@@ -185,6 +233,9 @@ export const ChatThread: React.FC<ChatThreadProps> = ({ agentName, backendUrl, a
               <Square className="w-4 h-4 fill-white" />
             </ComposerPrimitive.Cancel>
           </ComposerPrimitive.Root>
+          <p id="prompt-history-hint" className="text-[11px] text-slate-500 text-center mt-2">
+            Up/Down: prompt history · Shift+Enter: new line
+          </p>
 
           <p className="text-[11px] text-slate-500 text-center mt-2 font-mono">
             Protocol: AG-UI (SSE) • Backend: {backendUrl}/agent

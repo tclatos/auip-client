@@ -24,6 +24,7 @@ export const Header: React.FC<HeaderProps> = (props) => {
   const [token, setToken] = useState('');
   const [error, setError] = useState('');
   const selectClass = 'bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm';
+  const profile = props.profiles.find((item) => item.key === props.selectedProfile);
   return (
     <header className="px-4 md:px-6 py-3 border-b border-slate-800 bg-slate-950 space-y-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -71,6 +72,9 @@ export const Header: React.FC<HeaderProps> = (props) => {
             {props.profiles.map((profile) => <option key={profile.key} value={profile.key}>{profile.name} ({profile.harness || profile.kind})</option>)}
           </select>
         </label>
+        {profile && <span className="text-sm text-cyan-300" aria-label="Selected LLM">
+          LLM: {profile.llm || 'Not reported by server'}
+        </span>}
         <span className="text-xs text-slate-500">Changing server or profile starts a new conversation.</span>
       </div>
     </header>

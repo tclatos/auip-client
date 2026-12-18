@@ -4,6 +4,7 @@ export interface ProfileInfo {
   kind: string;
   description: string;
   harness: string;
+  llm: string | null;
   capabilities?: Record<string, boolean>;
 }
 

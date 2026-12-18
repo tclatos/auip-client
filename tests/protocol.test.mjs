@@ -32,6 +32,16 @@ test('custom events and state preserve an explicit clarification identifier', ()
     [{ content: 'Research', status: 'in_progress' }]);
 });
 
+test('profile discovery preserves LLM names and supports older servers without metadata', () => {
+  const profiles = parseProfiles([
+    { key: 'first', llm: 'selected-model@provider' },
+    { key: 'second', llm: null },
+    { key: 'legacy' },
+    { key: 'invalid', llm: { name: 'not a string' } },
+  ]);
+  assert.deepEqual(profiles.map((profile) => profile.llm), ['selected-model@provider', null, null, null]);
+});
+
 test('thread details accept chronological text messages only for the selected id and profile', () => {
   const summary = { thread_id: 'thread/1', profile: 'research', created_at: 'a', updated_at: 'b', resumable: true };
   const messages = [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'Answer' }];
